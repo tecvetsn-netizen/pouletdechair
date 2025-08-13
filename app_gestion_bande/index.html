@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gestion de Bande - V1</title>
+<link rel="manifest" href="manifest.json">
+<style>
+body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
+.container { max-width: 900px; margin: auto; background: white; padding: 20px; border-radius: 10px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+input, button, select { padding: 8px; margin: 5px 0; width: 100%; }
+table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+th, td { border: 1px solid #ccc; padding: 8px; text-align: center; }
+th { background: #eee; }
+canvas { margin-top: 20px; }
+</style>
+</head>
+<body>
+<div class="container">
+<h2>Gestion de Bande</h2>
+
+<h3>Authentification</h3>
+<input type="email" id="email" placeholder="Email">
+<input type="password" id="password" placeholder="Mot de passe">
+<button onclick="register()">Inscription</button>
+<button onclick="login()">Connexion</button>
+
+<hr>
+
+<h3>Créer une bande</h3>
+<input type="date" id="startDate">
+<input type="number" id="initialStock" placeholder="Effectif initial">
+<button onclick="createBand()">Créer Bande</button>
+
+<hr>
+
+<h3>Saisie journalière</h3>
+<input type="date" id="entryDate">
+<input type="number" id="mortality" placeholder="Mortalité">
+<input type="number" id="feed" placeholder="Aliment (kg)">
+<button onclick="addEntry()">Ajouter</button>
+
+<hr>
+
+<h3>Tableau récapitulatif</h3>
+<table id="summaryTable">
+<thead>
+<tr><th>Date</th><th>Mortalité</th><th>Aliment (kg)</th><th>Mortalité cumulée</th><th>Aliment cumulé</th><th>Effectif restant</th><th>% Mortalité</th></tr>
+</thead>
+<tbody></tbody>
+</table>
+
+<button onclick="exportCSV()">Export CSV</button>
+<button onclick="importCSV()">Import CSV</button>
+<input type="file" id="csvFile" style="display:none" accept=".csv">
+<button onclick="exportPDF()">Export PDF</button>
+
+<canvas id="mortalityChart"></canvas>
+<canvas id="feedChart"></canvas>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+let bands = [];
+let dailyData = [];
+let currentBand = null;
+
+function register() {
+    alert("Inscription simulée (démo)");
+}
+function login() {
+    alert("Connexion simulée (démo)");
+}
+function createBand() {
+    currentBand = {
+        startDate: document.getElementById('startDate').value,
+        initialStock: parseInt(document.getElementById('initialStock').value),
+        data: []
+    };
+    bands.push(currentBand);
+    alert("Bande créée");
+}
+function addEntry() {
+    if (!currentBand) { alert("Créez d'abord une bande"); return; }
+    let date = document.getElementById('entryDate').value;
+    let mort = parseInt(document.getElementById('mortality').value) || 0;
+    let feed = parseFloat(document.getElementById('feed').value) || 0;
+    currentBand.data.push({ date, mort, feed });
+    updateTable();
+}
+function updateTable() {
+    let tbody = document.querySelector('#summaryTable tbody');
+    tbody.innerHTML = '';
+    let cumMort = 0, cumFeed = 0;
+    currentBand.data.forEach((row, index) => {
+        cumMort += row.mort;
+        cumFeed += row.feed;
+        let effRest = currentBand.initialStock - cumMort;
+        let mortRate = ((cumMort / currentBand.initialStock) * 100).toFixed(2);
+        tbody.innerHTML += `<tr>
+            <td>${row.date}</td>
+            <td>${row.mort}</td>
+            <td>${row.feed}</td>
+            <td>${cumMort}</td>
+            <td>${cumFeed}</td>
+            <td>${effRest}</td>
+            <td>${mortRate}%</td>
+        </tr>`;
+    });
+    drawCharts();
+}
+function exportCSV() {
+    let csv = "Date,Mortalité,Aliment (kg),Mortalité cumulée,Aliment cumulé,Effectif restant,% Mortalité\n";
+    let cumMort = 0, cumFeed = 0;
+    currentBand.data.forEach(row => {
+        cumMort += row.mort;
+        cumFeed += row.feed;
+        let effRest = currentBand.initialStock - cumMort;
+        let mortRate = ((cumMort / currentBand.initialStock) * 100).toFixed(2);
+        csv += `${row.date},${row.mort},${row.feed},${cumMort},${cumFeed},${effRest},${mortRate}%\n`;
+    });
+    let blob = new Blob([csv], { type: 'text/csv' });
+    let link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'bande.csv';
+    link.click();
+}
+function importCSV() {
+    document.getElementById('csvFile').click();
+}
+document.getElementById('csvFile').addEventListener('change', function() {
+    let file = this.files[0];
+    let reader = new FileReader();
+    reader.onload = function(e) {
+        let lines = e.target.result.split('\n').slice(1);
+        lines.forEach(line => {
+            let cols = line.split(',');
+            if (cols.length >= 3) {
+                currentBand.data.push({
+                    date: cols[0],
+                    mort: parseInt(cols[1]) || 0,
+                    feed: parseFloat(cols[2]) || 0
+                });
+            }
+        });
+        updateTable();
+    };
+    reader.readAsText(file);
+});
+function exportPDF() {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+    doc.text("Résumé de Bande", 10, 10);
+    let y = 20;
+    let cumMort = 0, cumFeed = 0;
+    currentBand.data.forEach(row => {
+        cumMort += row.mort;
+        cumFeed += row.feed;
+        let effRest = currentBand.initialStock - cumMort;
+        let mortRate = ((cumMort / currentBand.initialStock) * 100).toFixed(2);
+        doc.text(`${row.date} | Mort: ${row.mort} | Aliment: ${row.feed} | CumMort: ${cumMort} | CumFeed: ${cumFeed} | EffRest: ${effRest} | Mort%: ${mortRate}%`, 10, y);
+        y += 10;
+    });
+    doc.save('bande.pdf');
+}
+function drawCharts() {
+    let labels = currentBand.data.map(d => d.date);
+    let mortData = [];
+    let feedData = [];
+    let cumMort = 0, cumFeed = 0;
+    currentBand.data.forEach(d => {
+        cumMort += d.mort;
+        cumFeed += d.feed;
+        mortData.push(cumMort);
+        feedData.push(cumFeed);
+    });
+    new Chart(document.getElementById('mortalityChart'), {
+        type: 'line',
+        data: { labels, datasets: [{ label: 'Mortalité cumulée', data: mortData, borderColor: 'red' }] }
+    });
+    new Chart(document.getElementById('feedChart'), {
+        type: 'line',
+        data: { labels, datasets: [{ label: 'Aliment cumulé', data: feedData, borderColor: 'blue' }] }
+    });
+}
+</script>
+</body>
+</html>
